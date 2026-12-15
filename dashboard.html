@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Used Car Market | COE203</title>
+<script src="/plotly.js"></script>
+<style>
+    body {
+        font: 16px system-ui;
+        color: #172536;
+        background: #eef2f5;
+        margin: 0
+    }
+
+    main {
+        max-width: 1200px;
+        margin: auto;
+        padding: 24px
+    }
+
+    header {
+        background: #142d40;
+        color: white;
+        padding: 26px;
+        border-radius: 14px;
+        box-shadow: 0 5px 18px #142d4020
+    }
+
+    header small {
+        color: #b7d8df
+    }
+
+    header h1 {
+        font-size: 34px;
+        margin: 10px 0
+    }
+
+    header button {
+        background: #e8f3f3;
+        color: #142d40;
+        font-weight: 600
+    }
+
+    button,
+    select {
+        padding: 9px;
+        margin: 5px;
+        border: 1px solid #aab7c4;
+        border-radius: 5px;
+        background: white
+    }
+
+    button {
+        cursor: pointer
+    }
+
+    section,
+    .chart {
+        background: white;
+        border: 1px solid #dce2e8;
+        border-radius: 8px;
+        padding: 16px;
+        margin: 12px 0
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+        gap: 12px
+    }
+
+    .metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 12px
+    }
+
+    .metrics>div {
+        background: #edf5f5;
+        padding: 16px;
+        border-radius: 8px;
+        border-left: 4px solid #148477
+    }
+
+    progress {
+        width: 100%;
+        height: 14px;
+        accent-color: #148477
+    }
+
+    .chart {
+        min-width: 0;
+        min-height: 360px
+    }
+
+    strong {
+        font-size: 24px
+    }
+
+    table {
+        border-collapse: collapse;
+        width: 100%
+    }
+
+    td,
+    th {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #ddd
+    }
+
+    #notice {
+        color: #765000
+    }
+
+    pre {
+        white-space: pre-wrap
+    }
+
+    small {
+        color: #526579
+    }
+</style>
+<main>
+    <header><small>COE203 | ADVANCED PYTHON | PROJECT 4</small>
+        <h1>Used Car Market in Turkey</h1>
+        <p>Data cleaning and descriptive analysis of supplied listings.</p><button id="marketBtn">Market
+            dashboard</button><button id="pipeBtn">Pipeline / cleaning audit</button>
+    </header>
+    <p id="notice" role="status">Loading data...</p>
+    <div id="market">
+        <section><label>Brand <select id="brand"></select></label><label>Fuel <select
+                    id="fuel"></select></label><label>City <select id="city"></select></label><label>Min. year <input
+                    id="minyear" type="number" min="1900" max="2025" placeholder="Any"></label><label><input
+                    type="checkbox" id="exclude"> Hide flagged outliers</label><button id="reset">Reset</button><button
+                id="export">Export filtered CSV</button></section>
+        <section class="metrics" id="metrics"></section>
+        <div class="grid">
+            <div class="chart" id="brands"></div>
+            <div class="chart" id="years"></div>
+            <div class="chart" id="scatter"></div>
+            <div class="chart" id="fuels"></div>
+            <div class="chart" id="distribution"></div>
+            <div class="chart" id="fuelprice"></div>
+        </div>
+        <section style="overflow:auto">
+            <h2>Matching listings (first 50)</h2>
+            <table id="rows"></table>
+        </section>
+    </div>
+    <div id="pipeline" hidden>
+        <section>
+            <h2>Cleaning stages</h2>
+            <div id="stages"></div>
+            <h3>Step-by-step transformations</h3>
+            <div id="stepDetails"></div>
+            <p><a href="/cleaning-report" target="_blank">Read full cleaning report</a> | <a href="/raw-preview"
+                    target="_blank">Inspect raw sample</a> | <a href="/database-info" target="_blank">Inspect SQLite
+                    schema</a></p>
+        </section>
+        <section>
+            <h2>Cleaning decisions</h2>
+            <p>Decode CP1254, strip whitespace, drop exact duplicates, parse numeric units and Turkish dates, reject
+                malformed core fields, retain latest valid listing per ID, preserve optional missing values, flag
+                suspicious values, export SQLite and CSV.</p>
+            <p>Engine ranges are retained as text, not invented as exact measurements. Outlier flags are review rules,
+                not confirmed errors.</p>
+            <h3>Missing values after cleaning</h3>
+            <div id="missing"></div>
+            <h3>Rejection reasons</h3>
+            <div id="reasons"></div>
+            <details>
+                <summary>Full machine-readable audit</summary>
+                <pre id="audit"></pre>
+            </details>
+        </section>
+    </div><small>Asking prices, not completed sales. No causal conclusions. Source URL and collection method have not
+        been verified.</small>
+</main>
+<script>
+    const $ = id => document.getElementById(id); let all = [], current = []; const fmt = n => Math.round(n).toLocaleString('en-US'); const median = a => { let s = [...a].sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0 }; const group = (a, k) => Object.groupBy ? Object.groupBy(a, r => r[k]) : a.reduce((g, r) => ((g[r[k]] ??= []).push(r), g), Object.create(null));
+    function plot(id, data, title, x = '', y = '') { Plotly.react(id, data, { title: { text: title, font: { size: 17 } }, xaxis: { title: x }, yaxis: { title: y }, margin: { t: 55, b: 65, l: 75, r: 15 }, autosize: true }, { responsive: true, displaylogo: false }) }
+    function render() { current = all.filter(r => (!$('brand').value || r.Brand === $('brand').value) && (!$('fuel').value || r.FuelType === $('fuel').value) && (!$('city').value || r.City === $('city').value) && (!$('minyear').value || r.year >= Number($('minyear').value)) && (!$('exclude').checked || !(r.mileage_review || r.price_review))); let a = current; let flagged = a.filter(r => r.mileage_review || r.price_review).length; $('notice').textContent = a.length ? `${a.length} matching listings; ${flagged} flagged for review.` : 'No matching listings. Change the filters.'; $('metrics').innerHTML = `<div>Listings<br><strong>${a.length}</strong></div><div>Median asking price<br><strong>${a.length ? fmt(median(a.map(r => r.price_try))) + ' TL' : '-'}</strong></div><div>Median mileage<br><strong>${a.length ? fmt(median(a.map(r => r.kilometers))) + ' km' : '-'}</strong></div>`; let b = Object.entries(group(a, 'Brand')).filter(([k, v]) => v.length >= 5).map(([k, v]) => [k, median(v.map(r => r.price_try))]).sort((a, b) => b[1] - a[1]).slice(0, 15); plot('brands', [{ type: 'bar', x: b.map(r => r[0]), y: b.map(r => r[1]) }], 'Median asking price by brand (n >= 5)', '', 'TRY'); let y = Object.entries(group(a, 'year')).sort((a, b) => a[0] - b[0]); plot('years', [{ type: 'scatter', mode: 'lines+markers', x: y.map(r => r[0]), y: y.map(r => median(r[1].map(v => v.price_try))) }], 'Median price by model year', 'Year', 'TRY'); plot('scatter', [{ type: 'scatter', mode: 'markers', x: a.map(r => r.kilometers), y: a.map(r => r.price_try), text: a.map(r => r.Brand + ' ' + r.Model), marker: { opacity: .55 } }], 'Mileage versus asking price', 'Kilometers', 'TRY'); let f = Object.entries(group(a, 'FuelType')); plot('fuels', [{ type: 'bar', x: f.map(r => r[0]), y: f.map(r => r[1].length) }], 'Fuel type distribution', '', 'Listings'); plot('distribution', [{ type: 'histogram', x: a.map(r => r.price_try), nbinsx: 35, marker: { color: '#148477' } }], 'Asking price distribution', 'TRY', 'Listings'); plot('fuelprice', f.map(([k, v]) => ({ type: 'box', name: k, y: v.map(r => r.price_try), boxpoints: false })), 'Price spread by fuel type', '', 'TRY'); let t = $('rows'); t.replaceChildren(); let keys = ['Brand', 'Model', 'year', 'price_try', 'kilometers', 'City']; let h = t.insertRow(); keys.forEach(k => { let c = document.createElement('th'); c.textContent = k; h.append(c) }); a.slice(0, 50).forEach(r => { let tr = t.insertRow(); keys.forEach(k => tr.insertCell().textContent = r[k]) }); }
+    $('marketBtn').onclick = () => { $('market').hidden = false; $('pipeline').hidden = true; render() }; $('pipeBtn').onclick = () => { $('market').hidden = true; $('pipeline').hidden = false };['brand', 'fuel', 'city', 'minyear', 'exclude'].forEach(k => $(k).onchange = render); $('reset').onclick = () => { $('brand').value = ''; $('fuel').value = ''; $('city').value = ''; $('minyear').value = ''; $('exclude').checked = false; render() }; $('export').onclick = () => { if (!current.length) { $('notice').textContent = 'No rows to export.'; return } let keys = Object.keys(current[0]); let quote = v => '"' + String(v ?? '').replaceAll('"', '""') + '"'; let csv = [keys.join(','), ...current.map(r => keys.map(k => quote(r[k])).join(','))].join('\n'); let a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'filtered_cars.csv'; a.click(); URL.revokeObjectURL(a.href); $('notice').textContent = 'Filtered CSV export requested.' }; fetch('/data').then(r => { if (!r.ok) throw Error('Data request failed'); return r.json() }).then(d => { all = d.cars; for (let [id, k] of [['brand', 'Brand'], ['fuel', 'FuelType'], ['city', 'City']]) { $(id).add(new Option('All', ''));[...new Set(all.map(r => r[k]))].sort().forEach(v => $(id).add(new Option(v, v))) } let r = d.report; let stages = [['Raw input', r.raw_rows], ['After exact duplicates', r.raw_rows - r.duplicates_after_whitespace_normalization], ['After validation', r.raw_rows - r.duplicates_after_whitespace_normalization - r.invalid_core_rows], ['Final unique listings', r.clean_rows]]; $('stages').innerHTML = stages.map(([k, v]) => `<p>${k}: <b>${v}</b><br><progress max="${r.raw_rows}" value="${v}"></progress></p>`).join(''); $('audit').textContent = JSON.stringify(r, null, 2); for (const step of r.stages || []) { let el = document.createElement('details'); let head = document.createElement('summary'); head.textContent = `${step.stage} - ${step.before} -> ${step.after} rows`; el.append(head); let desc = document.createElement('p'); desc.textContent = step.detail; el.append(desc); if (step.examples.length) { let table = document.createElement('table'); let h = table.insertRow();['Before', 'After'].forEach(x => { let cell = document.createElement('th'); cell.textContent = x; h.append(cell) }); step.examples.forEach(pair => { let row = table.insertRow();[pair.before, pair.after].forEach(x => row.insertCell().textContent = x ?? '(missing)') }); el.append(table) } $('stepDetails').append(el) } let m = Object.entries(r.missing_after_cleaning).filter(([k, v]) => v > 0).sort((a, b) => b[1] - a[1]); plot('missing', [{ type: 'bar', x: m.map(x => x[0]), y: m.map(x => x[1]), marker: { color: '#148477' } }], 'Missing values by field', '', 'Rows'); $('reasons').textContent = Object.entries(r.rejection_reasons).map(([k, v]) => k.replaceAll('_', ' ') + ': ' + v).join(' | '); render() }).catch(e => $('notice').textContent = e.message);
+</script>
+
+</html>
